@@ -86,12 +86,28 @@ COPILOT_MODEL=claude-opus-4.6
 
 ---
 
-## Développement local
+## Lancer le bot en local
 
 ```bash
+# 1. Installer les dépendances
 npm install
+
+# 2. Configurer les variables d'environnement
+cp .env.example .env
+# Remplir les tokens dans .env (voir section "Installation et configuration")
+
+# 3. Lancer le bot
 npm run dev
 ```
+
+Le bot se connecte immédiatement à Slack via WebSocket. Teste-le en le mentionnant dans un channel :
+
+```
+@issue-analyzer La page panier crash quand on ajoute un produit épuisé
+```
+
+> **Pré-requis** : Node.js v20+, npm v10+. L'app Slack doit être créée et configurée au préalable (voir étapes ci-dessus).
+> Le bot tourne tant que le terminal est ouvert. Pour l'arrêter : `Ctrl+C`.
 
 ---
 
@@ -130,10 +146,12 @@ src/
 ├── bot/handlers/
 │   └── mention.ts              # Gestionnaire @mention
 ├── services/
-│   ├── claude.ts               # GitHub Copilot SDK (2 sessions)
+│   ├── copilot.ts              # GitHub Copilot SDK (2 sessions)
 │   ├── github.ts               # GitHub API read-only (Octokit)
 │   ├── jira.ts                 # Jira Cloud REST API
-│   └── slack-formatter.ts      # Slack Block Kit formatter
+│   ├── sentry.ts               # Sentry API (stack traces, breadcrumbs)
+│   ├── slack-formatter.ts      # Slack Block Kit formatter
+│   └── slack-profile.ts        # Détection du rôle utilisateur
 └── types/
     └── index.ts
 ```
