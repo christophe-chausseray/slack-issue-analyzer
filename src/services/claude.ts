@@ -1,8 +1,27 @@
-import Anthropic from '@anthropic-ai/sdk';
-import type { ContentBlockParam } from '@anthropic-ai/sdk/resources/messages/messages.js';
+import { CopilotClient } from '@github/copilot-sdk';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
 import type { AnalysisContext, ClaudeAnalysis } from '../types/index.js';
 
-const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
+let clientInstance: CopilotClient | null = null;
+
+async function getClient(): Promise<CopilotClient> {
+  if (!clientInstance) {
+    clientInstance = new CopilotClient();
+    await clientInstance.start();
+  }
+  return clientInstance;
+}
+
+export async function stopClient(): Promise<void> {
+  if (clientInstance) {
+    await clientInstance.stop();
+    clientInstance = null;
+  }
+}
+
+const MODEL = 'claude-opus-4.6';
 
 const PROJECT_CONTEXT = `
 Tu es un expert en développement web analysant des problèmes sur les projets suivants :
@@ -28,61 +47,82 @@ Architecture clé de mon-marche :
 `.trim();
 
 export async function identifyRelevantKeywords(problemDescription: string): Promise<string[]> {
-  const response = await client.messages.create({
-    model: 'claude-3-5-haiku-20241022',
-    max_tokens: 300,
-    messages: [
-      {
-        role: 'user',
-        content: `${PROJECT_CONTEXT}
-
-Voici la description d'un problème :
-"${problemDescription}"
-
-Identifie 3 à 5 mots-clés techniques (noms de fonctions, composants, hooks, fichiers, concepts) à rechercher dans le code source pour trouver les zones pertinentes. 
-Réponds UNIQUEMENT avec une liste JSON de strings, rien d'autre. Exemple : ["CartScreen", "useAddToCart", "fetchAPI"]`,
-      },
-    ],
+  const client = await getClient();
+  const session = await client.createSession({
+    model: MODEL,
+    systemMessage: {
+      mode: 'replace',
+      content: PROJECT_CONTEXT,
+    },
+    onPermissionRequest: async () => ({ kind: 'approved' as const }),
   });
 
   try {
-    const content = response.content[0];
-    if (content.type !== 'text') return [];
-    return JSON.parse(content.text) as string[];
+    const response = await session.sendAndWait({
+      prompt: `Voici la description d'un problème :
+"${problemDescription}"
+
+Identifie 3 à 5 mots-clés techniques (noms de fonctions, composants, hooks, fichiers, concepts) à rechercher dans le code source pour trouver les zones pertinentes.
+Réponds UNIQUEMENT avec une liste JSON de strings, rien d'autre. Exemple : ["CartScreen", "useAddToCart", "fetchAPI"]`,
+    });
+
+    const text = response?.data.content ?? '';
+    const jsonMatch = text.match(/\[[\s\S]*\]/);
+    if (!jsonMatch) return [];
+    return JSON.parse(jsonMatch[0]) as string[];
   } catch {
     return [];
+  } finally {
+    await session.disconnect();
   }
 }
 
+function saveBase64ToTempFile(base64: string, index: number): string {
+  const tmpDir = os.tmpdir();
+  const filePath = path.join(tmpDir, `slack-analyzer-img-${Date.now()}-${index}.png`);
+  fs.writeFileSync(filePath, Buffer.from(base64, 'base64'));
+  return filePath;
+}
+
 export async function analyzeIssue(context: AnalysisContext): Promise<ClaudeAnalysis> {
-  const parts: ContentBlockParam[] = [];
+  const client = await getClient();
+  const session = await client.createSession({
+    model: MODEL,
+    systemMessage: {
+      mode: 'replace',
+      content: PROJECT_CONTEXT,
+    },
+    onPermissionRequest: async () => ({ kind: 'approved' as const }),
+  });
 
-  let textContent = `${PROJECT_CONTEXT}\n\n`;
-  textContent += `## Problème remonté\n${context.problemDescription}\n\n`;
+  const tempFiles: string[] = [];
 
-  if (context.jiraIssue) {
-    const j = context.jiraIssue;
-    textContent += `## Issue Jira : ${j.key} — ${j.summary}\n`;
-    textContent += `**Statut :** ${j.status}\n`;
-    if (j.labels.length) textContent += `**Labels :** ${j.labels.join(', ')}\n`;
-    if (j.description) textContent += `**Description :**\n${j.description}\n`;
-    if (j.comments.length) {
-      textContent += `**Commentaires récents :**\n${j.comments.map((c, i) => `${i + 1}. ${c}`).join('\n')}\n`;
+  try {
+    let prompt = `## Problème remonté\n${context.problemDescription}\n\n`;
+
+    if (context.jiraIssue) {
+      const j = context.jiraIssue;
+      prompt += `## Issue Jira : ${j.key} — ${j.summary}\n`;
+      prompt += `**Statut :** ${j.status}\n`;
+      if (j.labels.length) prompt += `**Labels :** ${j.labels.join(', ')}\n`;
+      if (j.description) prompt += `**Description :**\n${j.description}\n`;
+      if (j.comments.length) {
+        prompt += `**Commentaires récents :**\n${j.comments.map((c, i) => `${i + 1}. ${c}`).join('\n')}\n`;
+      }
+      prompt += '\n';
     }
-    textContent += '\n';
-  }
 
-  if (context.codeSnippets.length > 0) {
-    textContent += `## Code pertinent trouvé dans les repos\n`;
-    for (const snippet of context.codeSnippets.slice(0, 8)) {
-      textContent += `\n### ${snippet.repo} — \`${snippet.path}\`\n`;
-      textContent += `URL : ${snippet.url}\n`;
-      textContent += `\`\`\`\n${snippet.content}\n\`\`\`\n`;
+    if (context.codeSnippets.length > 0) {
+      prompt += `## Code pertinent trouvé dans les repos\n`;
+      for (const snippet of context.codeSnippets.slice(0, 8)) {
+        prompt += `\n### ${snippet.repo} — \`${snippet.path}\`\n`;
+        prompt += `URL : ${snippet.url}\n`;
+        prompt += `\`\`\`\n${snippet.content}\n\`\`\`\n`;
+      }
+      prompt += '\n';
     }
-    textContent += '\n';
-  }
 
-  textContent += `## Ta mission
+    prompt += `## Ta mission
 Analyse ce problème en détail et propose une solution concrète.
 Réponds en JSON avec exactement cette structure :
 {
@@ -93,42 +133,38 @@ Réponds en JSON avec exactement cette structure :
   "warnings": ["points de vigilance, effets de bord potentiels, tests à faire"]
 }`;
 
-  parts.push({ type: 'text', text: textContent });
-
-  // Attach images if any
-  for (const base64Image of context.images.slice(0, 3)) {
-    parts.push({
-      type: 'image',
-      source: {
-        type: 'base64',
-        media_type: 'image/png',
-        data: base64Image,
-      },
+    // Save images to temp files for Copilot SDK attachments
+    const attachments = context.images.slice(0, 3).map((base64, i) => {
+      const filePath = saveBase64ToTempFile(base64, i);
+      tempFiles.push(filePath);
+      return { type: 'file' as const, path: filePath };
     });
-  }
 
-  const response = await client.messages.create({
-    model: 'claude-3-5-sonnet-20241022',
-    max_tokens: 2000,
-    messages: [{ role: 'user', content: parts }],
-  });
+    const response = await session.sendAndWait({
+      prompt,
+      ...(attachments.length > 0 ? { attachments } : {}),
+    });
 
-  const content = response.content[0];
-  if (content.type !== 'text') throw new Error('Unexpected Claude response type');
+    const text = response?.data.content ?? '';
 
-  try {
-    // Extract JSON from the response (Claude may add prose around it)
-    const jsonMatch = content.text.match(/\{[\s\S]*\}/);
-    if (!jsonMatch) throw new Error('No JSON found in response');
-    return JSON.parse(jsonMatch[0]) as ClaudeAnalysis;
-  } catch {
-    // Fallback: return raw response as summary
-    return {
-      summary: 'Analyse disponible ci-dessous',
-      rootCause: content.text,
-      solution: '',
-      affectedFiles: [],
-      warnings: [],
-    };
+    try {
+      const jsonMatch = text.match(/\{[\s\S]*\}/);
+      if (!jsonMatch) throw new Error('No JSON found in response');
+      return JSON.parse(jsonMatch[0]) as ClaudeAnalysis;
+    } catch {
+      return {
+        summary: 'Analyse disponible ci-dessous',
+        rootCause: text,
+        solution: '',
+        affectedFiles: [],
+        warnings: [],
+      };
+    }
+  } finally {
+    await session.disconnect();
+    // Clean up temp files
+    for (const f of tempFiles) {
+      try { fs.unlinkSync(f); } catch { /* ignore */ }
+    }
   }
 }

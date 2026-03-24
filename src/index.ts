@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import { App } from '@slack/bolt';
 import { registerMentionHandler } from './bot/handlers/mention.js';
+import { stopClient } from './services/claude.js';
 
 function assertEnv(key: string): string {
   const value = process.env[key];
@@ -20,3 +21,13 @@ registerMentionHandler(app);
   await app.start();
   console.log('⚡ Slack Issue Analyzer Bot is running (Socket Mode)');
 })();
+
+// Graceful shutdown
+for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+  process.on(signal, async () => {
+    console.log(`\n${signal} received, shutting down…`);
+    await stopClient();
+    await app.stop();
+    process.exit(0);
+  });
+}

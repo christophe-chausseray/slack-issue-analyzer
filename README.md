@@ -1,6 +1,6 @@
 # Slack Issue Analyzer Bot
 
-Bot Slack analysant les problèmes remontés sur les projets `keplr-team/mon-marche` et `keplr-team/mon-marche.fr-app` via Claude (Anthropic).
+Bot Slack analysant les problèmes remontés sur les projets `keplr-team/mon-marche` et `keplr-team/mon-marche.fr-app` via GitHub Copilot SDK (model: claude-opus-4.6).
 
 ## Utilisation
 
@@ -62,7 +62,6 @@ cp .env.example .env
 SLACK_BOT_TOKEN=xoxb-...
 SLACK_APP_TOKEN=xapp-...
 GITHUB_TOKEN=ghp_...
-ANTHROPIC_API_KEY=sk-ant-...
 
 # Optionnel
 JIRA_BASE_URL=https://keplr.atlassian.net
@@ -102,10 +101,10 @@ npm run dev
 Message Slack (@mention)
   → Parsing (texte + Jira URL + images)
   → [Si Jira URL] Fetch issue Jira
-  → [Si images] Téléchargement + base64
-  → Claude #1 : identifier mots-clés de recherche (claude-3-5-haiku)
+  → [Si images] Téléchargement + fichiers temp
+  → Copilot SDK #1 : identifier mots-clés de recherche (claude-opus-4.6)
   → GitHub API : search code dans les 2 repos (read-only)
-  → Claude #2 : analyse complète + solution (claude-3-5-sonnet)
+  → Copilot SDK #2 : analyse complète + solution (claude-opus-4.6)
   → Réponse formatée (Slack Block Kit) dans le thread
 ```
 
@@ -115,7 +114,7 @@ src/
 ├── bot/handlers/
 │   └── mention.ts              # Gestionnaire @mention
 ├── services/
-│   ├── claude.ts               # Anthropic API (2 appels)
+│   ├── claude.ts               # GitHub Copilot SDK (2 sessions)
 │   ├── github.ts               # GitHub API read-only (Octokit)
 │   ├── jira.ts                 # Jira Cloud REST API
 │   └── slack-formatter.ts      # Slack Block Kit formatter
