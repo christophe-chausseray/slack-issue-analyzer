@@ -37,6 +37,7 @@ Le bot répond dans le thread avec :
    - `channels:history`
    - `chat:write`
    - `files:read`
+   - `users.profile:read`
 4. Dans **Event Subscriptions** → activer → **Subscribe to bot events** → ajouter `app_mention`
 5. Installer l'app dans ton workspace → copier le **Bot User OAuth Token** (`xoxb-...`)
 6. Inviter le bot dans les channels souhaités : `/invite @issue-analyzer`

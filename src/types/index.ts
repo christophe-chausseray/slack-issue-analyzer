@@ -20,11 +20,14 @@ export interface GitHubCodeSnippet {
   url: string;
 }
 
+export type UserRole = 'developer' | 'product' | 'unknown';
+
 export interface AnalysisContext {
   problemDescription: string;
   jiraIssue: JiraIssue | null;
   codeSnippets: GitHubCodeSnippet[];
   images: string[]; // base64 encoded
+  userRole: UserRole;
 }
 
 export interface ClaudeAnalysis {

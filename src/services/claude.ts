@@ -4,7 +4,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { getRepos } from '../config.js';
 import { fetchAllRepoContexts, type RepoContext } from './github.js';
-import type { AnalysisContext, ClaudeAnalysis } from '../types/index.js';
+import type { AnalysisContext, ClaudeAnalysis, UserRole } from '../types/index.js';
 
 let clientInstance: CopilotClient | null = null;
 
@@ -99,6 +99,50 @@ function saveBase64ToTempFile(base64: string, index: number): string {
   return filePath;
 }
 
+function buildMissionPrompt(role: UserRole): string {
+  const jsonStructure = `{
+  "summary": "...",
+  "rootCause": "...",
+  "solution": "...",
+  "affectedFiles": ["..."],
+  "warnings": ["..."]
+}`;
+
+  if (role === 'developer') {
+    return `## Ta mission
+Le demandeur est un **développeur**. Adapte ta réponse en conséquence :
+- Sois technique et précis dans l'analyse de la cause racine
+- Inclus des snippets de code concrets dans la solution (diff, corrections, exemples)
+- Mentionne les fichiers exacts à modifier et les lignes concernées si possible
+- Suggère les tests unitaires ou d'intégration à écrire/modifier
+- Mentionne les commandes utiles (build, test, lint)
+
+Réponds en JSON avec exactement cette structure :
+${jsonStructure}`;
+  }
+
+  if (role === 'product') {
+    return `## Ta mission
+Le demandeur est un **product manager / profil non-technique**. Adapte ta réponse en conséquence :
+- Explique le problème de manière claire et accessible, sans jargon technique excessif
+- Concentre-toi sur l'impact utilisateur et le comportement attendu vs observé
+- Pour la solution, décris les étapes en termes fonctionnels (ce que l'utilisateur verra changer)
+- Estime la complexité de la correction (faible / moyenne / élevée)
+- Dans les warnings, mentionne les risques de régression côté UX ou parcours utilisateur
+
+Réponds en JSON avec exactement cette structure :
+${jsonStructure}`;
+  }
+
+  // Unknown role: balanced response
+  return `## Ta mission
+Analyse ce problème en détail et propose une solution concrète.
+Fournis à la fois une explication accessible du problème et les détails techniques nécessaires.
+
+Réponds en JSON avec exactement cette structure :
+${jsonStructure}`;
+}
+
 export async function analyzeIssue(context: AnalysisContext): Promise<ClaudeAnalysis> {
   const client = await getClient();
   const systemPrompt = await buildSystemPrompt();
@@ -138,16 +182,7 @@ export async function analyzeIssue(context: AnalysisContext): Promise<ClaudeAnal
       prompt += '\n';
     }
 
-    prompt += `## Ta mission
-Analyse ce problème en détail et propose une solution concrète.
-Réponds en JSON avec exactement cette structure :
-{
-  "summary": "Résumé concis du problème (2-3 phrases)",
-  "rootCause": "Analyse de la cause probable (paragraphe détaillé)",
-  "solution": "Solution proposée avec étapes concrètes et snippets de code si applicable",
-  "affectedFiles": ["liste des fichiers probablement concernés dans le codebase"],
-  "warnings": ["points de vigilance, effets de bord potentiels, tests à faire"]
-}`;
+    prompt += buildMissionPrompt(context.userRole);
 
     const attachments = context.images.slice(0, 3).map((base64, i) => {
       const filePath = saveBase64ToTempFile(base64, i);

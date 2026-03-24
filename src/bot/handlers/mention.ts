@@ -3,6 +3,7 @@ import { extractJiraIssueKey, fetchJiraIssue } from '../../services/jira.js';
 import { searchRelevantCode } from '../../services/github.js';
 import { identifyRelevantKeywords, analyzeIssue } from '../../services/claude.js';
 import { buildAnalysisBlocks, buildErrorBlocks } from '../../services/slack-formatter.js';
+import { resolveUserRole } from '../../services/slack-profile.js';
 import type { ParsedMessage } from '../../types/index.js';
 
 function parseMessage(text: string): ParsedMessage {
@@ -73,6 +74,9 @@ export function registerMentionHandler(app: App): void {
       // Fetch Jira issue if URL found
       const jiraIssue = parsed.jiraUrl ? await fetchJiraIssue(parsed.jiraUrl) : null;
 
+      // Resolve user role from Slack profile
+      const userRole = await resolveUserRole(client, event.user ?? '');
+
       // Build full problem description (include Jira context in keywords search)
       const fullDescription = jiraIssue
         ? `${parsed.text}\n\nJira ${jiraIssue.key}: ${jiraIssue.summary}\n${jiraIssue.description}`
@@ -90,6 +94,7 @@ export function registerMentionHandler(app: App): void {
         jiraIssue,
         codeSnippets,
         images,
+        userRole,
       });
 
       // Step 4: Reply with formatted Block Kit message
