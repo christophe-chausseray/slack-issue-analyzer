@@ -1,6 +1,6 @@
 # Slack Issue Analyzer Bot
 
-Bot Slack générique analysant les problèmes remontés sur vos repositories GitHub via GitHub Copilot SDK (model: claude-opus-4.6).
+Bot Slack générique analysant les problèmes remontés sur vos repositories GitHub via GitHub Copilot SDK (modèle configurable, par défaut `claude-opus-4.6`).
 
 Les repositories sont configurables via la variable d'environnement `GITHUB_REPOS`. Le bot récupère automatiquement le README et la structure de chaque repo au démarrage pour contextualiser ses analyses.
 
@@ -79,6 +79,9 @@ JIRA_API_TOKEN=...
 SENTRY_AUTH_TOKEN=sntrys_...
 SENTRY_BASE_URL=https://sentry.io
 SENTRY_ORG=your-org
+
+# Optionnel — Modèle LLM (défaut : claude-opus-4.6)
+COPILOT_MODEL=claude-opus-4.6
 ```
 
 ---
@@ -114,9 +117,9 @@ Message Slack (@mention)
   → Parsing (texte + Jira URL + images)
   → [Si Jira URL] Fetch issue Jira
   → [Si images] Téléchargement + fichiers temp
-  → Copilot SDK #1 : identifier mots-clés de recherche (claude-opus-4.6)
+  → Copilot SDK #1 : identifier mots-clés de recherche (modèle configurable via COPILOT_MODEL)
   → GitHub API : search code dans les repos configurés (read-only)
-  → Copilot SDK #2 : analyse complète + solution (claude-opus-4.6)
+  → Copilot SDK #2 : analyse complète + solution (modèle configurable via COPILOT_MODEL)
   → Réponse formatée (Slack Block Kit) dans le thread
 ```
 

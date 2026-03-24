@@ -23,7 +23,7 @@ export async function stopClient(): Promise<void> {
   }
 }
 
-const MODEL = 'claude-opus-4.6';
+const MODEL = process.env.COPILOT_MODEL ?? 'claude-opus-4.6';
 
 let cachedContexts: RepoContext[] | null = null;
 
