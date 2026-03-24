@@ -1,7 +1,7 @@
 import 'dotenv/config';
 import { App } from '@slack/bolt';
 import { registerMentionHandler } from './bot/handlers/mention.js';
-import { stopClient } from './services/claude.js';
+import { stopClient } from './services/copilot.js';
 
 function assertEnv(key: string): string {
   const value = process.env[key];

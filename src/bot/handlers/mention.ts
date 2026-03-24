@@ -1,7 +1,7 @@
 import type { App } from '@slack/bolt';
 import { extractJiraIssueKey, fetchJiraIssue } from '../../services/jira.js';
 import { searchRelevantCode } from '../../services/github.js';
-import { identifyRelevantKeywords, analyzeIssue } from '../../services/claude.js';
+import { identifyRelevantKeywords, analyzeIssue } from '../../services/copilot.js';
 import { buildAnalysisBlocks, buildErrorBlocks } from '../../services/slack-formatter.js';
 import { resolveUserRole } from '../../services/slack-profile.js';
 import type { ParsedMessage } from '../../types/index.js';
