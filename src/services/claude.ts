@@ -101,11 +101,11 @@ function saveBase64ToTempFile(base64: string, index: number): string {
 
 function buildMissionPrompt(role: UserRole): string {
   const jsonStructure = `{
-  "summary": "...",
-  "rootCause": "...",
-  "solution": "...",
-  "affectedFiles": ["..."],
-  "warnings": ["..."]
+  "summary": "Résumé concis du problème (2-3 phrases)",
+  "rootCause": "Analyse de la cause probable (paragraphe détaillé)",
+  "solution": "Solution proposée avec étapes concrètes et snippets de code si applicable",
+  "affectedFiles": ["liste des fichiers probablement concernés dans le codebase"],
+  "warnings": ["points de vigilance, effets de bord potentiels, tests à faire"]
 }`;
 
   if (role === 'developer') {
