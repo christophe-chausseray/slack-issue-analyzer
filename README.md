@@ -14,6 +14,7 @@ Mentionner le bot dans n'importe quel channel Slack avec une description libre d
 
 Options supplémentaires :
 - **Lien Jira** : coller l'URL de l'issue Jira dans le message pour enrichir l'analyse
+- **Lien Sentry** : coller l'URL d'une issue Sentry pour inclure la stack trace, les breadcrumbs et les tags
 - **Screenshot** : joindre une image au message pour l'inclure dans l'analyse
 - **Vidéo** : non supportée (utiliser des screenshots à la place)
 
@@ -69,10 +70,15 @@ GITHUB_TOKEN=ghp_...
 # Repos à analyser (comma-separated)
 GITHUB_REPOS=keplr-team/mon-marche,keplr-team/mon-marche.fr-app
 
-# Optionnel
+# Optionnel — Jira
 JIRA_BASE_URL=https://keplr.atlassian.net
 JIRA_EMAIL=ton-email@keplr.com
 JIRA_API_TOKEN=...
+
+# Optionnel — Sentry
+SENTRY_AUTH_TOKEN=sntrys_...
+SENTRY_BASE_URL=https://sentry.io
+SENTRY_ORG=your-org
 ```
 
 ---

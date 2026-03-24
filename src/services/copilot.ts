@@ -172,6 +172,32 @@ export async function analyzeIssue(context: AnalysisContext): Promise<ClaudeAnal
       prompt += '\n';
     }
 
+    if (context.sentryIssue) {
+      const s = context.sentryIssue;
+      prompt += `## Erreur Sentry : ${s.title}\n`;
+      prompt += `**Niveau :** ${s.level} · **Statut :** ${s.status} · **Occurrences :** ${s.count}\n`;
+      prompt += `**Première vue :** ${s.firstSeen} · **Dernière vue :** ${s.lastSeen}\n`;
+      prompt += `**Culprit :** \`${s.culprit}\`\n`;
+      if (s.errorType) prompt += `**Type :** ${s.errorType}: ${s.errorValue}\n`;
+      if (Object.keys(s.tags).length > 0) {
+        prompt += `**Tags :** ${Object.entries(s.tags).map(([k, v]) => `${k}=${v}`).join(', ')}\n`;
+      }
+      if (s.stackTrace) {
+        prompt += `**Stack trace (frames in-app) :**\n\`\`\`\n${s.stackTrace}\n\`\`\`\n`;
+      }
+      if (s.stackFrames.length > 0) {
+        prompt += `**Code source des frames :**\n`;
+        for (const frame of s.stackFrames.slice(0, 5)) {
+          prompt += `\n\`${frame.filename}:${frame.lineNo}\` — \`${frame.function}\`\n`;
+          if (frame.context) prompt += `\`\`\`\n${frame.context}\n\`\`\`\n`;
+        }
+      }
+      if (s.breadcrumbs.length > 0) {
+        prompt += `**Breadcrumbs (derniers) :**\n${s.breadcrumbs.map((b) => `- ${b}`).join('\n')}\n`;
+      }
+      prompt += `**Lien :** ${s.url}\n\n`;
+    }
+
     if (context.codeSnippets.length > 0) {
       prompt += `## Code pertinent trouvé dans les repos\n`;
       for (const snippet of context.codeSnippets.slice(0, 8)) {

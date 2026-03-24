@@ -1,10 +1,11 @@
 import type { KnownBlock } from '@slack/types';
 import { getRepos } from '../config.js';
-import type { ClaudeAnalysis, JiraIssue } from '../types/index.js';
+import type { ClaudeAnalysis, JiraIssue, SentryIssue } from '../types/index.js';
 
 export function buildAnalysisBlocks(
   analysis: ClaudeAnalysis,
   jiraIssue: JiraIssue | null,
+  sentryIssue: SentryIssue | null,
   problemDescription: string
 ): KnownBlock[] {
   const blocks: KnownBlock[] = [];
@@ -36,6 +37,17 @@ export function buildAnalysisBlocks(
       text: {
         type: 'mrkdwn',
         text: `*Jira :* <${process.env.JIRA_BASE_URL}/browse/${jiraIssue.key}|${jiraIssue.key}> — ${jiraIssue.summary} _(${jiraIssue.status})_`,
+      },
+    });
+  }
+
+  // Sentry link if available
+  if (sentryIssue) {
+    blocks.push({
+      type: 'section',
+      text: {
+        type: 'mrkdwn',
+        text: `*Sentry :* <${sentryIssue.url}|${sentryIssue.title}> · \`${sentryIssue.level}\` · ${sentryIssue.count} occurrences`,
       },
     });
   }

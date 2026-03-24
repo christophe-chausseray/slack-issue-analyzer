@@ -1,6 +1,7 @@
 export interface ParsedMessage {
   text: string;
   jiraUrl: string | null;
+  sentryRef: { org: string; issueId: string } | null;
   imageUrls: string[];
 }
 
@@ -11,6 +12,31 @@ export interface JiraIssue {
   status: string;
   labels: string[];
   comments: string[];
+}
+
+export interface SentryIssue {
+  id: string;
+  title: string;
+  culprit: string;
+  level: string;
+  status: string;
+  count: number;
+  firstSeen: string;
+  lastSeen: string;
+  platform: string;
+  errorType: string;
+  errorValue: string;
+  stackTrace: string;
+  stackFrames: Array<{
+    filename: string;
+    function: string;
+    lineNo: number | null;
+    absPath: string;
+    context: string;
+  }>;
+  breadcrumbs: string[];
+  tags: Record<string, string>;
+  url: string;
 }
 
 export interface GitHubCodeSnippet {
@@ -25,6 +51,7 @@ export type UserRole = 'developer' | 'product' | 'unknown';
 export interface AnalysisContext {
   problemDescription: string;
   jiraIssue: JiraIssue | null;
+  sentryIssue: SentryIssue | null;
   codeSnippets: GitHubCodeSnippet[];
   images: string[]; // base64 encoded
   userRole: UserRole;

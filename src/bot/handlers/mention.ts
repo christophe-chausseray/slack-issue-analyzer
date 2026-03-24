@@ -1,5 +1,6 @@
 import type { App } from '@slack/bolt';
 import { extractJiraIssueKey, fetchJiraIssue } from '../../services/jira.js';
+import { extractSentryIssueId, fetchSentryIssue } from '../../services/sentry.js';
 import { searchRelevantCode } from '../../services/github.js';
 import { identifyRelevantKeywords, analyzeIssue } from '../../services/copilot.js';
 import { buildAnalysisBlocks, buildErrorBlocks } from '../../services/slack-formatter.js';
@@ -7,13 +8,14 @@ import { resolveUserRole } from '../../services/slack-profile.js';
 import type { ParsedMessage } from '../../types/index.js';
 
 function parseMessage(text: string): ParsedMessage {
-  // Remove the @bot mention (e.g., <@U12345>)
   const cleanText = text.replace(/<@[A-Z0-9]+>/g, '').trim();
   const jiraKey = extractJiraIssueKey(cleanText);
+  const sentryRef = extractSentryIssueId(cleanText);
   return {
     text: cleanText,
     jiraUrl: jiraKey,
-    imageUrls: [], // populated separately from event files
+    sentryRef,
+    imageUrls: [],
   };
 }
 
@@ -74,13 +76,22 @@ export function registerMentionHandler(app: App): void {
       // Fetch Jira issue if URL found
       const jiraIssue = parsed.jiraUrl ? await fetchJiraIssue(parsed.jiraUrl) : null;
 
+      // Fetch Sentry issue if URL found
+      const sentryIssue = parsed.sentryRef
+        ? await fetchSentryIssue(parsed.sentryRef.org, parsed.sentryRef.issueId)
+        : null;
+
       // Resolve user role from Slack profile
       const userRole = await resolveUserRole(client, event.user ?? '');
 
-      // Build full problem description (include Jira context in keywords search)
-      const fullDescription = jiraIssue
-        ? `${parsed.text}\n\nJira ${jiraIssue.key}: ${jiraIssue.summary}\n${jiraIssue.description}`
-        : parsed.text;
+      // Build full problem description (include Jira + Sentry context in keywords search)
+      let fullDescription = parsed.text;
+      if (jiraIssue) {
+        fullDescription += `\n\nJira ${jiraIssue.key}: ${jiraIssue.summary}\n${jiraIssue.description}`;
+      }
+      if (sentryIssue) {
+        fullDescription += `\n\nSentry: ${sentryIssue.title}\n${sentryIssue.errorType}: ${sentryIssue.errorValue}\n${sentryIssue.culprit}`;
+      }
 
       // Step 1: Ask Claude which keywords to search in GitHub
       const keywords = await identifyRelevantKeywords(fullDescription);
@@ -92,13 +103,14 @@ export function registerMentionHandler(app: App): void {
       const analysis = await analyzeIssue({
         problemDescription: parsed.text,
         jiraIssue,
+        sentryIssue,
         codeSnippets,
         images,
         userRole,
       });
 
       // Step 4: Reply with formatted Block Kit message
-      const blocks = buildAnalysisBlocks(analysis, jiraIssue, parsed.text);
+      const blocks = buildAnalysisBlocks(analysis, jiraIssue, sentryIssue, parsed.text);
       await client.chat.postMessage({
         channel: channelId,
         thread_ts: threadTs,
