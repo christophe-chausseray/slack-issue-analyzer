@@ -1,6 +1,8 @@
 # Slack Issue Analyzer Bot
 
-Bot Slack analysant les problèmes remontés sur les projets `keplr-team/mon-marche` et `keplr-team/mon-marche.fr-app` via GitHub Copilot SDK (model: claude-opus-4.6).
+Bot Slack générique analysant les problèmes remontés sur vos repositories GitHub via GitHub Copilot SDK (model: claude-opus-4.6).
+
+Les repositories sont configurables via la variable d'environnement `GITHUB_REPOS`. Le bot récupère automatiquement le README et la structure de chaque repo au démarrage pour contextualiser ses analyses.
 
 ## Utilisation
 
@@ -63,6 +65,9 @@ SLACK_BOT_TOKEN=xoxb-...
 SLACK_APP_TOKEN=xapp-...
 GITHUB_TOKEN=ghp_...
 
+# Repos à analyser (comma-separated)
+GITHUB_REPOS=keplr-team/mon-marche,keplr-team/mon-marche.fr-app
+
 # Optionnel
 JIRA_BASE_URL=https://keplr.atlassian.net
 JIRA_EMAIL=ton-email@keplr.com
@@ -103,7 +108,7 @@ Message Slack (@mention)
   → [Si Jira URL] Fetch issue Jira
   → [Si images] Téléchargement + fichiers temp
   → Copilot SDK #1 : identifier mots-clés de recherche (claude-opus-4.6)
-  → GitHub API : search code dans les 2 repos (read-only)
+  → GitHub API : search code dans les repos configurés (read-only)
   → Copilot SDK #2 : analyse complète + solution (claude-opus-4.6)
   → Réponse formatée (Slack Block Kit) dans le thread
 ```
@@ -111,6 +116,7 @@ Message Slack (@mention)
 ```
 src/
 ├── index.ts                    # Entry point (Bolt.js Socket Mode)
+├── config.ts                   # Configuration (repos from env)
 ├── bot/handlers/
 │   └── mention.ts              # Gestionnaire @mention
 ├── services/

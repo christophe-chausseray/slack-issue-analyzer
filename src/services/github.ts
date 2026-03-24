@@ -1,18 +1,16 @@
 import { Octokit } from '@octokit/rest';
+import type { RepoConfig } from '../config.js';
+import { getRepos } from '../config.js';
 import type { GitHubCodeSnippet } from '../types/index.js';
 
 const octokit = new Octokit({ auth: process.env.GITHUB_TOKEN });
 
-const REPOS = [
-  { owner: 'keplr-team', repo: 'mon-marche' },
-  { owner: 'keplr-team', repo: 'mon-marche.fr-app' },
-] as const;
-
 export async function searchRelevantCode(keywords: string[]): Promise<GitHubCodeSnippet[]> {
+  const repos = getRepos();
   const snippets: GitHubCodeSnippet[] = [];
 
   for (const keyword of keywords.slice(0, 5)) {
-    for (const { owner, repo } of REPOS) {
+    for (const { owner, repo } of repos) {
       try {
         const { data } = await octokit.rest.search.code({
           q: `${keyword} repo:${owner}/${repo}`,
@@ -70,4 +68,52 @@ export async function getFileContent(
   } catch {
     return null;
   }
+}
+
+export interface RepoContext {
+  fullName: string;
+  description: string;
+  readme: string;
+  topLevelDirs: string[];
+}
+
+export async function fetchRepoContext(config: RepoConfig): Promise<RepoContext> {
+  const { owner, repo } = config;
+
+  // Fetch repo metadata
+  let description = '';
+  try {
+    const { data } = await octokit.rest.repos.get({ owner, repo });
+    description = data.description ?? '';
+  } catch { /* ignore */ }
+
+  // Fetch README
+  let readme = '';
+  try {
+    const content = await getFileContent(owner, repo, 'README.md');
+    if (content) readme = content.slice(0, 4000);
+  } catch { /* ignore */ }
+
+  // Fetch top-level directory listing
+  let topLevelDirs: string[] = [];
+  try {
+    const { data } = await octokit.rest.repos.getContent({ owner, repo, path: '' });
+    if (Array.isArray(data)) {
+      topLevelDirs = data
+        .filter((item) => item.type === 'dir')
+        .map((item) => item.name);
+    }
+  } catch { /* ignore */ }
+
+  return {
+    fullName: `${owner}/${repo}`,
+    description,
+    readme,
+    topLevelDirs,
+  };
+}
+
+export async function fetchAllRepoContexts(): Promise<RepoContext[]> {
+  const repos = getRepos();
+  return Promise.all(repos.map(fetchRepoContext));
 }

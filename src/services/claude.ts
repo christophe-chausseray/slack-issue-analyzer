@@ -2,6 +2,8 @@ import { CopilotClient } from '@github/copilot-sdk';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { getRepos } from '../config.js';
+import { fetchAllRepoContexts, type RepoContext } from './github.js';
 import type { AnalysisContext, ClaudeAnalysis } from '../types/index.js';
 
 let clientInstance: CopilotClient | null = null;
@@ -23,36 +25,49 @@ export async function stopClient(): Promise<void> {
 
 const MODEL = 'claude-opus-4.6';
 
-const PROJECT_CONTEXT = `
-Tu es un expert en développement web analysant des problèmes sur les projets suivants :
+let cachedContexts: RepoContext[] | null = null;
 
-**keplr-team/mon-marche** — Application web e-commerce française (mon-marche.fr) pour la vente de produits alimentaires.
-Stack : Next.js 16, React 19, TypeScript 5.9, React Query v5, CSS Modules (SCSS), Orval (génération client API), Jest + Testing Library.
+async function getRepoContexts(): Promise<RepoContext[]> {
+  if (!cachedContexts) {
+    cachedContexts = await fetchAllRepoContexts();
+  }
+  return cachedContexts;
+}
 
-**keplr-team/mon-marche.fr-app** — Application mobile complémentaire du même projet e-commerce.
+export function invalidateRepoContextCache(): void {
+  cachedContexts = null;
+}
 
-Architecture clé de mon-marche :
-- Pages : src/pages/ (routing Next.js)
-- Composants écrans : src/screens/
-- Composants partagés : src/common/components/
-- API générée (Orval) : src/queries/api-ecom/generated/ (ne jamais éditer)
-- Hooks : src/common/hooks/
-- Services : src/common/services/
-- Thème / styles : src/common/theme/
-- Fetch API : src/queries/services/fetchAPI.ts
-- withEnhancedGSSP : HOF wrappant getServerSideProps (prefetch, redirect, notFound)
-- Erreurs API : interface ApiEcomError (owner, code, message, statusCode, meta)
-- Modales : @ebay/nice-modal-react
-- i18n : I18n.t() ou texte direct (migration en cours)
-`.trim();
+async function buildSystemPrompt(): Promise<string> {
+  const repos = getRepos();
+  const contexts = await getRepoContexts();
+  const repoList = repos.map((r) => `${r.owner}/${r.repo}`).join(', ');
+
+  let prompt = `Tu es un expert en développement logiciel analysant des problèmes sur les projets suivants : ${repoList}.\n\n`;
+
+  for (const ctx of contexts) {
+    prompt += `## ${ctx.fullName}\n`;
+    if (ctx.description) prompt += `${ctx.description}\n\n`;
+    if (ctx.topLevelDirs.length > 0) {
+      prompt += `**Structure racine :** ${ctx.topLevelDirs.join(', ')}\n\n`;
+    }
+    if (ctx.readme) {
+      prompt += `**README (extrait) :**\n${ctx.readme}\n\n`;
+    }
+    prompt += '---\n\n';
+  }
+
+  return prompt.trim();
+}
 
 export async function identifyRelevantKeywords(problemDescription: string): Promise<string[]> {
   const client = await getClient();
+  const systemPrompt = await buildSystemPrompt();
   const session = await client.createSession({
     model: MODEL,
     systemMessage: {
       mode: 'replace',
-      content: PROJECT_CONTEXT,
+      content: systemPrompt,
     },
     onPermissionRequest: async () => ({ kind: 'approved' as const }),
   });
@@ -86,11 +101,12 @@ function saveBase64ToTempFile(base64: string, index: number): string {
 
 export async function analyzeIssue(context: AnalysisContext): Promise<ClaudeAnalysis> {
   const client = await getClient();
+  const systemPrompt = await buildSystemPrompt();
   const session = await client.createSession({
     model: MODEL,
     systemMessage: {
       mode: 'replace',
-      content: PROJECT_CONTEXT,
+      content: systemPrompt,
     },
     onPermissionRequest: async () => ({ kind: 'approved' as const }),
   });
@@ -133,7 +149,6 @@ Réponds en JSON avec exactement cette structure :
   "warnings": ["points de vigilance, effets de bord potentiels, tests à faire"]
 }`;
 
-    // Save images to temp files for Copilot SDK attachments
     const attachments = context.images.slice(0, 3).map((base64, i) => {
       const filePath = saveBase64ToTempFile(base64, i);
       tempFiles.push(filePath);
@@ -162,7 +177,6 @@ Réponds en JSON avec exactement cette structure :
     }
   } finally {
     await session.disconnect();
-    // Clean up temp files
     for (const f of tempFiles) {
       try { fs.unlinkSync(f); } catch { /* ignore */ }
     }

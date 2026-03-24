@@ -1,4 +1,5 @@
 import type { KnownBlock } from '@slack/types';
+import { getRepos } from '../config.js';
 import type { ClaudeAnalysis, JiraIssue } from '../types/index.js';
 
 export function buildAnalysisBlocks(
@@ -101,7 +102,7 @@ export function buildAnalysisBlocks(
     elements: [
       {
         type: 'mrkdwn',
-        text: `_Analyse générée par Claude · Projets : keplr-team/mon-marche · keplr-team/mon-marche.fr-app_`,
+        text: `_Analyse générée par Copilot (claude-opus-4.6) · Projets : ${getRepos().map((r) => `${r.owner}/${r.repo}`).join(' · ')}_`,
       },
     ],
   });
