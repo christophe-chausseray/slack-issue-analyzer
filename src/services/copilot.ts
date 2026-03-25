@@ -3,8 +3,8 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { getRepos } from '../config.js';
-import { fetchAllRepoContexts, type RepoContext } from './github.js';
 import type { AnalysisContext, ClaudeAnalysis, UserRole } from '../types/index.js';
+import { fetchAllRepoContexts, type RepoContext } from './github.js';
 
 let clientInstance: CopilotClient | null = null;
 
@@ -23,7 +23,7 @@ export async function stopClient(): Promise<void> {
   }
 }
 
-const MODEL = process.env.COPILOT_MODEL ?? 'claude-opus-4.6';
+const MODEL = process.env.COPILOT_MODEL ?? ' claude-sonnet-4.6';
 
 let cachedContexts: RepoContext[] | null = null;
 

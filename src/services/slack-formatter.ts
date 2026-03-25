@@ -114,7 +114,7 @@ export function buildAnalysisBlocks(
     elements: [
       {
         type: 'mrkdwn',
-        text: `_Analyse générée par Copilot (claude-opus-4.6) · Projets : ${getRepos().map((r) => `${r.owner}/${r.repo}`).join(' · ')}_`,
+        text: `_Analyse générée par Copilot ( claude-sonnet-4.6) · Projets : ${getRepos().map((r) => `${r.owner}/${r.repo}`).join(' · ')}_`,
       },
     ],
   });

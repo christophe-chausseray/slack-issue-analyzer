@@ -1,6 +1,6 @@
 # Slack Issue Analyzer Bot
 
-Bot Slack générique analysant les problèmes remontés sur vos repositories GitHub via GitHub Copilot SDK (modèle configurable, par défaut `claude-opus-4.6`).
+Bot Slack générique analysant les problèmes remontés sur vos repositories GitHub via GitHub Copilot SDK (modèle configurable, par défaut ` claude-sonnet-4.6`).
 
 Les repositories sont configurables via la variable d'environnement `GITHUB_REPOS`. Le bot récupère automatiquement le README et la structure de chaque repo au démarrage pour contextualiser ses analyses.
 
@@ -80,8 +80,8 @@ SENTRY_AUTH_TOKEN=sntrys_...
 SENTRY_BASE_URL=https://sentry.io
 SENTRY_ORG=your-org
 
-# Optionnel — Modèle LLM (défaut : claude-opus-4.6)
-COPILOT_MODEL=claude-opus-4.6
+# Optionnel — Modèle LLM (défaut :  claude-sonnet-4.6)
+COPILOT_MODEL= claude-sonnet-4.6
 ```
 
 ---
