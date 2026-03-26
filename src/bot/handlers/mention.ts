@@ -1,8 +1,8 @@
 import type { App } from '@slack/bolt';
+import { analyzeIssue, identifyRelevantKeywords } from '../../services/copilot.js';
+import { searchRelevantCode } from '../../services/github.js';
 import { extractJiraIssueKey, fetchJiraIssue } from '../../services/jira.js';
 import { extractSentryIssueId, fetchSentryIssue } from '../../services/sentry.js';
-import { searchRelevantCode } from '../../services/github.js';
-import { identifyRelevantKeywords, analyzeIssue } from '../../services/copilot.js';
 import { buildAnalysisBlocks, buildErrorBlocks } from '../../services/slack-formatter.js';
 import { resolveUserRole } from '../../services/slack-profile.js';
 import type { ParsedMessage } from '../../types/index.js';
@@ -40,7 +40,7 @@ export function registerMentionHandler(app: App): void {
     // Acknowledge immediately with a loading message
     await say({
       thread_ts: threadTs,
-      text: '⏳ Analyse en cours… Je consulte le code et génère une réponse avec Claude.',
+      text: '⏳ Analyse en cours… Je consulte le code et génère une réponse avec Copilot.',
     });
 
     try {

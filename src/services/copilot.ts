@@ -1,4 +1,4 @@
-import { CopilotClient } from '@github/copilot-sdk';
+import { CopilotClient, type CopilotSession } from '@github/copilot-sdk';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -10,7 +10,9 @@ let clientInstance: CopilotClient | null = null;
 
 async function getClient(): Promise<CopilotClient> {
   if (!clientInstance) {
-    clientInstance = new CopilotClient();
+    const githubToken = process.env.COPILOT_GITHUB_TOKEN;
+    if (!githubToken) throw new Error('COPILOT_GITHUB_TOKEN environment variable is required for Copilot SDK authentication');
+    clientInstance = new CopilotClient({ githubToken });
     await clientInstance.start();
   }
   return clientInstance;
@@ -23,7 +25,42 @@ export async function stopClient(): Promise<void> {
   }
 }
 
-const MODEL = process.env.COPILOT_MODEL ?? ' claude-sonnet-4.6';
+const MODEL = (process.env.COPILOT_MODEL ?? 'claude-sonnet-4.6').trim();
+const SESSION_TIMEOUT_MS = 30 * 60 * 1000; // 30 minutes
+
+function attachSessionLogger(session: CopilotSession, label: string): void {
+  session.on((event) => {
+    switch (event.type) {
+      case 'assistant.intent':
+        console.log(`[copilot:${label}] 🧠 intent: ${event.data.intent}`);
+        break;
+      case 'tool.execution_start':
+        console.log(`[copilot:${label}] 🔧 tool: ${event.data.toolName}`, event.data.arguments ?? '');
+        break;
+      case 'tool.execution_complete':
+        console.log(`[copilot:${label}] ✅ tool done (${event.data.success ? 'success' : 'failed'}): ${event.data.toolCallId}`);
+        break;
+      case 'session.info':
+        console.log(`[copilot:${label}] ℹ️  [${event.data.infoType}] ${event.data.message}`);
+        break;
+      case 'session.warning':
+        console.warn(`[copilot:${label}] ⚠️  ${event.data.message}`);
+        break;
+      case 'session.error':
+        console.error(`[copilot:${label}] ❌ error: ${event.data.message}`);
+        break;
+      case 'assistant.turn_start':
+        console.log(`[copilot:${label}] ▶️  turn start`);
+        break;
+      case 'assistant.turn_end':
+        console.log(`[copilot:${label}] ⏹️  turn end`);
+        break;
+      case 'session.idle':
+        console.log(`[copilot:${label}] 💤 session idle`);
+        break;
+    }
+  });
+}
 
 let cachedContexts: RepoContext[] | null = null;
 
@@ -63,6 +100,7 @@ async function buildSystemPrompt(): Promise<string> {
 export async function identifyRelevantKeywords(problemDescription: string): Promise<string[]> {
   const client = await getClient();
   const systemPrompt = await buildSystemPrompt();
+  console.log('[copilot:keywords] 🚀 creating session...');
   const session = await client.createSession({
     model: MODEL,
     systemMessage: {
@@ -71,21 +109,24 @@ export async function identifyRelevantKeywords(problemDescription: string): Prom
     },
     onPermissionRequest: async () => ({ kind: 'approved' as const }),
   });
+  attachSessionLogger(session, 'keywords');
 
   try {
+    console.log('[copilot:keywords] 📤 sending prompt...');
     const response = await session.sendAndWait({
       prompt: `Voici la description d'un problème :
 "${problemDescription}"
 
 Identifie 3 à 5 mots-clés techniques (noms de fonctions, composants, hooks, fichiers, concepts) à rechercher dans le code source pour trouver les zones pertinentes.
 Réponds UNIQUEMENT avec une liste JSON de strings, rien d'autre. Exemple : ["CartScreen", "useAddToCart", "fetchAPI"]`,
-    });
+    }, SESSION_TIMEOUT_MS);
 
     const text = response?.data.content ?? '';
     const jsonMatch = text.match(/\[[\s\S]*\]/);
     if (!jsonMatch) return [];
     return JSON.parse(jsonMatch[0]) as string[];
-  } catch {
+  } catch (err) {
+    console.error('[copilot:keywords] ❌ error:', err);
     return [];
   } finally {
     await session.disconnect();
@@ -146,6 +187,7 @@ ${jsonStructure}`;
 export async function analyzeIssue(context: AnalysisContext): Promise<ClaudeAnalysis> {
   const client = await getClient();
   const systemPrompt = await buildSystemPrompt();
+  console.log('[copilot:analyze] 🚀 creating session...');
   const session = await client.createSession({
     model: MODEL,
     systemMessage: {
@@ -154,6 +196,7 @@ export async function analyzeIssue(context: AnalysisContext): Promise<ClaudeAnal
     },
     onPermissionRequest: async () => ({ kind: 'approved' as const }),
   });
+  attachSessionLogger(session, 'analyze');
 
   const tempFiles: string[] = [];
 
@@ -216,12 +259,14 @@ export async function analyzeIssue(context: AnalysisContext): Promise<ClaudeAnal
       return { type: 'file' as const, path: filePath };
     });
 
+    console.log(`[copilot:analyze] 📤 sending prompt (${prompt.length} chars, ${context.images.length} images)...`);
     const response = await session.sendAndWait({
       prompt,
       ...(attachments.length > 0 ? { attachments } : {}),
-    });
+    }, SESSION_TIMEOUT_MS);
 
     const text = response?.data.content ?? '';
+    console.log(`[copilot:analyze] 📥 response received (${text.length} chars)`);
 
     try {
       const jsonMatch = text.match(/\{[\s\S]*\}/);

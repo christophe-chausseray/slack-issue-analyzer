@@ -2,6 +2,7 @@
   "name": "slack-issue-analyzer",
   "version": "1.0.0",
   "description": "Slack bot that analyzes issues on keplr-team/mon-marche projects using Claude",
+  "type": "module",
   "main": "dist/index.js",
   "scripts": {
     "build": "tsc",
