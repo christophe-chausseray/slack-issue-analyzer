@@ -57,6 +57,7 @@ export interface AnalysisContext {
   codeSnippets: GitHubCodeSnippet[];
   images: string[]; // base64 encoded
   userRole: UserRole;
+  focusAspect?: string; // deepening mode: specific aspect to focus on
 }
 
 export interface ClaudeAnalysis {

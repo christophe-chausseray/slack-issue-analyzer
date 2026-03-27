@@ -297,6 +297,10 @@ export async function analyzeIssue(context: AnalysisContext, requestId?: string)
 
       prompt += buildMissionPrompt(context.userRole);
 
+      if (context.focusAspect) {
+        prompt += `\n\n⚡ **MODE APPROFONDISSEMENT**\nConcentre-toi particulièrement et en profondeur sur : "${context.focusAspect}".\nFournis des exemples de code détaillés, des explications spécifiques et des recommandations concrètes pour cet aspect. Va au-delà de l'analyse initiale.`;
+      }
+
       const attachments = context.images.slice(0, 3).map((base64, i) => {
         const filePath = saveBase64ToTempFile(base64, i);
         tempFiles.push(filePath);
