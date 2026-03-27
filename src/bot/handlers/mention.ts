@@ -7,6 +7,7 @@ import { pullAllRepos } from '../../services/repo-manager.js';
 import { extractSentryIssueId, fetchSentryIssue } from '../../services/sentry.js';
 import { buildAnalysisBlocks, buildErrorBlocks } from '../../services/slack-formatter.js';
 import { resolveUserRole } from '../../services/slack-profile.js';
+import { getRepos, resolveReposForMessage } from '../../config.js';
 import type { ParsedMessage } from '../../types/index.js';
 
 function parseMessage(text: string): ParsedMessage {
@@ -121,8 +122,9 @@ export function registerMentionHandler(app: App): void {
       const keywords = await identifyRelevantKeywords(fullDescription, requestId);
       console.log(`[mention:${requestId}] 🔑 keywords: [${keywords.join(', ')}]`);
 
-      // Step 2: Search GitHub repos for relevant code
-      const codeSnippets = keywords.length > 0 ? await searchRelevantCode(keywords) : [];
+      // Step 2: Search GitHub repos for relevant code (scoped by project alias if detected)
+      const targetRepos = resolveReposForMessage(parsed.text, getRepos());
+      const codeSnippets = keywords.length > 0 ? await searchRelevantCode(keywords, targetRepos) : [];
       console.log(`[mention:${requestId}] 📄 ${codeSnippets.length} code snippet(s) found`);
 
       // Step 3: Full Claude analysis

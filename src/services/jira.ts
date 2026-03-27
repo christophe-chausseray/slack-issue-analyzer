@@ -5,10 +5,14 @@ const JIRA_EMAIL = process.env.JIRA_EMAIL;
 const JIRA_API_TOKEN = process.env.JIRA_API_TOKEN;
 
 const JIRA_ISSUE_URL_REGEX = /https?:\/\/[a-z0-9-]+\.atlassian\.net\/browse\/([A-Z]+-\d+)/i;
+// Also match bare issue keys like "SC-123" when no full URL is provided
+const JIRA_ISSUE_KEY_REGEX = /\b([A-Z]+-\d+)\b/;
 
 export function extractJiraIssueKey(text: string): string | null {
-  const match = text.match(JIRA_ISSUE_URL_REGEX);
-  return match?.[1] ?? null;
+  const urlMatch = text.match(JIRA_ISSUE_URL_REGEX);
+  if (urlMatch) return urlMatch[1];
+  const keyMatch = text.match(JIRA_ISSUE_KEY_REGEX);
+  return keyMatch?.[1] ?? null;
 }
 
 export async function fetchJiraIssue(issueKey: string): Promise<JiraIssue | null> {

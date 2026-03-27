@@ -12,14 +12,14 @@ const octokit = new Octokit({ auth: process.env.GITHUB_TOKEN });
 // Extensions to search in (source code only)
 const SOURCE_GLOBS = ['*.ts', '*.tsx', '*.js', '*.jsx', '*.vue', '*.py', '*.rb', '*.go', '*.java', '*.kt', '*.swift'];
 
-export async function searchRelevantCode(keywords: string[]): Promise<GitHubCodeSnippet[]> {
-  const repos = getRepos();
+export async function searchRelevantCode(keywords: string[], repos?: RepoConfig[]): Promise<GitHubCodeSnippet[]> {
+  const targetRepos = repos ?? getRepos();
   const snippets: GitHubCodeSnippet[] = [];
 
   console.log(`[github] Searching code for keywords: [${keywords.slice(0, 3).join(', ')}]`);
 
   for (const keyword of keywords.slice(0, 3)) {
-    for (const { owner, repo } of repos) {
+    for (const { owner, repo } of targetRepos) {
       const repoDir = getRepoDir(owner, repo);
       if (!fs.existsSync(repoDir)) {
         console.warn(`[github] Repo dir not found for ${owner}/${repo}, skipping search`);
