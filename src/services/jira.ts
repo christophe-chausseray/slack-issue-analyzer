@@ -1,6 +1,6 @@
 import type { JiraIssue } from '../types/index.js';
 
-const JIRA_BASE_URL = process.env.JIRA_BASE_URL;
+const JIRA_BASE_URL = process.env.JIRA_BASE_URL?.replace(/\/$/, '');
 const JIRA_EMAIL = process.env.JIRA_EMAIL;
 const JIRA_API_TOKEN = process.env.JIRA_API_TOKEN;
 
@@ -17,10 +17,12 @@ export async function fetchJiraIssue(issueKey: string): Promise<JiraIssue | null
     return null;
   }
 
+  console.log(`[Jira] Fetching ${issueKey}...`);
   try {
     const auth = Buffer.from(`${JIRA_EMAIL}:${JIRA_API_TOKEN}`).toString('base64');
+    // Fetch all fields — some Jira instances store description in custom fields
     const response = await fetch(
-      `${JIRA_BASE_URL}/rest/api/3/issue/${issueKey}?fields=summary,description,status,labels,comment`,
+      `${JIRA_BASE_URL}/rest/api/3/issue/${issueKey}`,
       {
         headers: {
           Authorization: `Basic ${auth}`,
@@ -37,10 +39,39 @@ export async function fetchJiraIssue(issueKey: string): Promise<JiraIssue | null
     const data = await response.json() as JiraApiResponse;
     const fields = data.fields;
 
-    const description = extractJiraText(fields.description);
+    // Extract standard description first, then scan custom ADF fields as fallback
+    let description = extractJiraText(fields.description);
+    let customAdfCount = 0;
+    if (!description) {
+      const extras = extractCustomAdfFields(fields);
+      description = extras.text;
+      customAdfCount = extras.count;
+    }
+
     const comments = (fields.comment?.comments ?? [])
       .slice(-10)
       .map((c) => extractJiraText(c.body));
+
+    // Download image attachments (max 3), collect video filenames
+    const attachments = fields.attachment ?? [];
+    const images: string[] = [];
+    const videoAttachmentNames: string[] = [];
+    for (const att of attachments) {
+      if (images.length >= 3) break;
+      const mime: string = att.mimeType ?? '';
+      if (mime.startsWith('image/')) {
+        const base64 = await downloadAttachmentAsBase64(att.content, auth);
+        if (base64) images.push(base64);
+      } else if (mime.startsWith('video/')) {
+        videoAttachmentNames.push(att.filename);
+      }
+    }
+
+    console.log(
+      `[Jira] ${issueKey} fetched — description: ${description.length} chars` +
+      (customAdfCount > 0 ? ` (from ${customAdfCount} custom ADF field(s))` : '') +
+      `, comments: ${comments.length}, images: ${images.length}, videos: ${videoAttachmentNames.length}`
+    );
 
     return {
       key: issueKey,
@@ -49,11 +80,54 @@ export async function fetchJiraIssue(issueKey: string): Promise<JiraIssue | null
       status: fields.status?.name ?? '',
       labels: fields.labels ?? [],
       comments,
+      images,
+      videoAttachmentNames,
     };
   } catch (err) {
     console.error('[Jira] Error fetching issue:', err);
     return null;
   }
+}
+
+async function downloadAttachmentAsBase64(url: string, auth: string): Promise<string | null> {
+  try {
+    const res = await fetch(url, { headers: { Authorization: `Basic ${auth}` } });
+    if (!res.ok) return null;
+    const buffer = await res.arrayBuffer();
+    return Buffer.from(buffer).toString('base64');
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Scans all fields of a Jira issue for ADF document nodes not covered by the
+ * standard `description` field. This handles Jira instances that store the
+ * actual description in project-specific custom fields.
+ */
+function extractCustomAdfFields(fields: Record<string, unknown>): { text: string; count: number } {
+  const parts: string[] = [];
+  let count = 0;
+  for (const [key, value] of Object.entries(fields)) {
+    if (key === 'description' || key === 'comment') continue;
+    if (isAdfDoc(value)) {
+      const text = extractJiraText(value as JiraAdfNode);
+      if (text.length > 20) { // Skip near-empty templates
+        parts.push(text);
+        count++;
+      }
+    }
+  }
+  return { text: parts.join('\n\n').trim(), count };
+}
+
+function isAdfDoc(value: unknown): boolean {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    (value as Record<string, unknown>).type === 'doc' &&
+    Array.isArray((value as Record<string, unknown>).content)
+  );
 }
 
 function extractJiraText(doc: JiraAdfNode | null | undefined): string {
@@ -83,8 +157,14 @@ interface JiraAdfNode {
   content?: JiraAdfNode[];
 }
 
-interface JiraApiResponse {
-  fields: {
+interface JiraAttachment {
+  filename: string;
+  mimeType: string;
+  content: string; // download URL
+}
+
+interface JiraApiResponse extends Record<string, unknown> {
+  fields: Record<string, unknown> & {
     summary?: string;
     description?: JiraAdfNode | null;
     status?: { name: string };
@@ -92,5 +172,7 @@ interface JiraApiResponse {
     comment?: {
       comments: Array<{ body: JiraAdfNode }>;
     };
+    attachment?: JiraAttachment[];
   };
 }
+

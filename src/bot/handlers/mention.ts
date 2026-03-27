@@ -91,9 +91,21 @@ export function registerMentionHandler(app: App): void {
       let fullDescription = parsed.text;
       if (jiraIssue) {
         fullDescription += `\n\nJira ${jiraIssue.key}: ${jiraIssue.summary}\n${jiraIssue.description}`;
+        if (jiraIssue.videoAttachmentNames.length > 0) {
+          fullDescription += `\n\nNote: ${jiraIssue.videoAttachmentNames.length} vidéo(s) attachée(s) au ticket Jira (non analysables): ${jiraIssue.videoAttachmentNames.join(', ')}`;
+        }
       }
       if (sentryIssue) {
         fullDescription += `\n\nSentry: ${sentryIssue.title}\n${sentryIssue.errorType}: ${sentryIssue.errorValue}\n${sentryIssue.culprit}`;
+      }
+
+      // Merge Jira image attachments into the images array (cap at 3 total)
+      const allImages = [...images];
+      if (jiraIssue) {
+        for (const img of jiraIssue.images) {
+          if (allImages.length >= 3) break;
+          allImages.push(img);
+        }
       }
 
       // Step 1: Ask Claude which keywords to search in GitHub
@@ -108,7 +120,7 @@ export function registerMentionHandler(app: App): void {
         jiraIssue,
         sentryIssue,
         codeSnippets,
-        images,
+        images: allImages,
         userRole,
       }, requestId);
 

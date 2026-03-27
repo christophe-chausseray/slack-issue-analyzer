@@ -12,6 +12,8 @@ export interface JiraIssue {
   status: string;
   labels: string[];
   comments: string[];
+  images: string[]; // base64-encoded image attachments
+  videoAttachmentNames: string[]; // filenames of video attachments (not analyzable)
 }
 
 export interface SentryIssue {
