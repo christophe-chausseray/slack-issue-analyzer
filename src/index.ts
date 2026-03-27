@@ -2,6 +2,7 @@ import 'dotenv/config';
 import { App } from '@slack/bolt';
 import { registerMentionHandler } from './bot/handlers/mention.js';
 import { stopClient } from './services/copilot.js';
+import { initRepos } from './services/repo-manager.js';
 
 function assertEnv(key: string): string {
   const value = process.env[key];
@@ -18,6 +19,7 @@ const app = new App({
 registerMentionHandler(app);
 
 (async () => {
+  await initRepos();
   await app.start();
   console.log('⚡ Slack Issue Analyzer Bot is running (Socket Mode)');
 })();

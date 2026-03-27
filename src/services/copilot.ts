@@ -100,8 +100,8 @@ async function buildSystemPrompt(): Promise<string> {
     if (ctx.topLevelDirs.length > 0) {
       prompt += `**Structure racine :** ${ctx.topLevelDirs.join(', ')}\n\n`;
     }
-    if (ctx.readme) {
-      prompt += `**README (extrait) :**\n${ctx.readme}\n\n`;
+    if (ctx.markdownDocs) {
+      prompt += `**Documentation (.md) :**\n${ctx.markdownDocs}\n\n`;
     }
     prompt += '---\n\n';
   }

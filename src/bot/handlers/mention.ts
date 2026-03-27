@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { analyzeIssue, identifyRelevantKeywords } from '../../services/copilot.js';
 import { searchRelevantCode } from '../../services/github.js';
 import { extractJiraIssueKey, fetchJiraIssue } from '../../services/jira.js';
+import { pullAllRepos } from '../../services/repo-manager.js';
 import { extractSentryIssueId, fetchSentryIssue } from '../../services/sentry.js';
 import { buildAnalysisBlocks, buildErrorBlocks } from '../../services/slack-formatter.js';
 import { resolveUserRole } from '../../services/slack-profile.js';
@@ -57,6 +58,9 @@ export function registerMentionHandler(app: App): void {
         });
         return;
       }
+
+      // Pull latest code before analysis
+      await pullAllRepos();
 
       // Download images if any files were shared
       const images: string[] = [];
