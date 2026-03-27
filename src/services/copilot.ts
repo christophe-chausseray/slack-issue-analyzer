@@ -2,26 +2,38 @@ import { CopilotClient, type CopilotSession } from '@github/copilot-sdk';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { randomUUID } from 'node:crypto';
 import { getRepos } from '../config.js';
 import type { AnalysisContext, ClaudeAnalysis, UserRole } from '../types/index.js';
 import { fetchAllRepoContexts, type RepoContext } from './github.js';
+import { AsyncQueue } from '../utils/async-queue.js';
+
+// Serializes all Copilot session calls to prevent context bleed on the shared client
+const copilotQueue = new AsyncQueue();
 
 let clientInstance: CopilotClient | null = null;
+// Promise-level caching prevents concurrent callers from each triggering a fetch
+let clientStartPromise: Promise<CopilotClient> | null = null;
 
 async function getClient(): Promise<CopilotClient> {
-  if (!clientInstance) {
+  if (!clientStartPromise) {
     const githubToken = process.env.COPILOT_GITHUB_TOKEN;
     if (!githubToken) throw new Error('COPILOT_GITHUB_TOKEN environment variable is required for Copilot SDK authentication');
-    clientInstance = new CopilotClient({ githubToken });
-    await clientInstance.start();
+    clientStartPromise = (async () => {
+      const instance = new CopilotClient({ githubToken });
+      await instance.start();
+      clientInstance = instance;
+      return instance;
+    })();
   }
-  return clientInstance;
+  return clientStartPromise;
 }
 
 export async function stopClient(): Promise<void> {
   if (clientInstance) {
     await clientInstance.stop();
     clientInstance = null;
+    clientStartPromise = null;
   }
 }
 
@@ -62,17 +74,17 @@ function attachSessionLogger(session: CopilotSession, label: string): void {
   });
 }
 
-let cachedContexts: RepoContext[] | null = null;
+let cachedContextsPromise: Promise<RepoContext[]> | null = null;
 
 async function getRepoContexts(): Promise<RepoContext[]> {
-  if (!cachedContexts) {
-    cachedContexts = await fetchAllRepoContexts();
+  if (!cachedContextsPromise) {
+    cachedContextsPromise = fetchAllRepoContexts();
   }
-  return cachedContexts;
+  return cachedContextsPromise;
 }
 
 export function invalidateRepoContextCache(): void {
-  cachedContexts = null;
+  cachedContextsPromise = null;
 }
 
 async function buildSystemPrompt(): Promise<string> {
@@ -97,45 +109,48 @@ async function buildSystemPrompt(): Promise<string> {
   return prompt.trim();
 }
 
-export async function identifyRelevantKeywords(problemDescription: string): Promise<string[]> {
-  const client = await getClient();
-  const systemPrompt = await buildSystemPrompt();
-  console.log('[copilot:keywords] 🚀 creating session...');
-  const session = await client.createSession({
-    model: MODEL,
-    systemMessage: {
-      mode: 'replace',
-      content: systemPrompt,
-    },
-    onPermissionRequest: async () => ({ kind: 'approved' as const }),
-  });
-  attachSessionLogger(session, 'keywords');
+export async function identifyRelevantKeywords(problemDescription: string, requestId?: string): Promise<string[]> {
+  return copilotQueue.enqueue(async () => {
+    const client = await getClient();
+    const systemPrompt = await buildSystemPrompt();
+    const label = requestId ? `${requestId}:keywords` : 'keywords';
+    console.log(`[copilot:${label}] 🚀 creating session...`);
+    const session = await client.createSession({
+      model: MODEL,
+      systemMessage: {
+        mode: 'replace',
+        content: systemPrompt,
+      },
+      onPermissionRequest: async () => ({ kind: 'approved' as const }),
+    });
+    attachSessionLogger(session, label);
 
-  try {
-    console.log('[copilot:keywords] 📤 sending prompt...');
-    const response = await session.sendAndWait({
-      prompt: `Voici la description d'un problème :
+    try {
+      console.log(`[copilot:${label}] 📤 sending prompt...`);
+      const response = await session.sendAndWait({
+        prompt: `Voici la description d'un problème :
 "${problemDescription}"
 
 Identifie 3 à 5 mots-clés techniques (noms de fonctions, composants, hooks, fichiers, concepts) à rechercher dans le code source pour trouver les zones pertinentes.
 Réponds UNIQUEMENT avec une liste JSON de strings, rien d'autre. Exemple : ["CartScreen", "useAddToCart", "fetchAPI"]`,
-    }, SESSION_TIMEOUT_MS);
+      }, SESSION_TIMEOUT_MS);
 
-    const text = response?.data.content ?? '';
-    const jsonMatch = text.match(/\[[\s\S]*\]/);
-    if (!jsonMatch) return [];
-    return JSON.parse(jsonMatch[0]) as string[];
-  } catch (err) {
-    console.error('[copilot:keywords] ❌ error:', err);
-    return [];
-  } finally {
-    await session.disconnect();
-  }
+      const text = response?.data.content ?? '';
+      const jsonMatch = text.match(/\[[\s\S]*\]/);
+      if (!jsonMatch) return [];
+      return JSON.parse(jsonMatch[0]) as string[];
+    } catch (err) {
+      console.error(`[copilot:${label}] ❌ error:`, err);
+      return [];
+    } finally {
+      await session.disconnect();
+    }
+  });
 }
 
 function saveBase64ToTempFile(base64: string, index: number): string {
   const tmpDir = os.tmpdir();
-  const filePath = path.join(tmpDir, `slack-analyzer-img-${Date.now()}-${index}.png`);
+  const filePath = path.join(tmpDir, `slack-analyzer-img-${randomUUID()}-${index}.png`);
   fs.writeFileSync(filePath, Buffer.from(base64, 'base64'));
   return filePath;
 }
@@ -184,107 +199,110 @@ Réponds en JSON avec exactement cette structure :
 ${jsonStructure}`;
 }
 
-export async function analyzeIssue(context: AnalysisContext): Promise<ClaudeAnalysis> {
-  const client = await getClient();
-  const systemPrompt = await buildSystemPrompt();
-  console.log('[copilot:analyze] 🚀 creating session...');
-  const session = await client.createSession({
-    model: MODEL,
-    systemMessage: {
-      mode: 'replace',
-      content: systemPrompt,
-    },
-    onPermissionRequest: async () => ({ kind: 'approved' as const }),
-  });
-  attachSessionLogger(session, 'analyze');
-
-  const tempFiles: string[] = [];
-
-  try {
-    let prompt = `## Problème remonté\n${context.problemDescription}\n\n`;
-
-    if (context.jiraIssue) {
-      const j = context.jiraIssue;
-      prompt += `## Issue Jira : ${j.key} — ${j.summary}\n`;
-      prompt += `**Statut :** ${j.status}\n`;
-      if (j.labels.length) prompt += `**Labels :** ${j.labels.join(', ')}\n`;
-      if (j.description) prompt += `**Description :**\n${j.description}\n`;
-      if (j.comments.length) {
-        prompt += `**Commentaires récents :**\n${j.comments.map((c, i) => `${i + 1}. ${c}`).join('\n')}\n`;
-      }
-      prompt += '\n';
-    }
-
-    if (context.sentryIssue) {
-      const s = context.sentryIssue;
-      prompt += `## Erreur Sentry : ${s.title}\n`;
-      prompt += `**Niveau :** ${s.level} · **Statut :** ${s.status} · **Occurrences :** ${s.count}\n`;
-      prompt += `**Première vue :** ${s.firstSeen} · **Dernière vue :** ${s.lastSeen}\n`;
-      prompt += `**Culprit :** \`${s.culprit}\`\n`;
-      if (s.errorType) prompt += `**Type :** ${s.errorType}: ${s.errorValue}\n`;
-      if (Object.keys(s.tags).length > 0) {
-        prompt += `**Tags :** ${Object.entries(s.tags).map(([k, v]) => `${k}=${v}`).join(', ')}\n`;
-      }
-      if (s.stackTrace) {
-        prompt += `**Stack trace (frames in-app) :**\n\`\`\`\n${s.stackTrace}\n\`\`\`\n`;
-      }
-      if (s.stackFrames.length > 0) {
-        prompt += `**Code source des frames :**\n`;
-        for (const frame of s.stackFrames.slice(0, 5)) {
-          prompt += `\n\`${frame.filename}:${frame.lineNo}\` — \`${frame.function}\`\n`;
-          if (frame.context) prompt += `\`\`\`\n${frame.context}\n\`\`\`\n`;
-        }
-      }
-      if (s.breadcrumbs.length > 0) {
-        prompt += `**Breadcrumbs (derniers) :**\n${s.breadcrumbs.map((b) => `- ${b}`).join('\n')}\n`;
-      }
-      prompt += `**Lien :** ${s.url}\n\n`;
-    }
-
-    if (context.codeSnippets.length > 0) {
-      prompt += `## Code pertinent trouvé dans les repos\n`;
-      for (const snippet of context.codeSnippets.slice(0, 8)) {
-        prompt += `\n### ${snippet.repo} — \`${snippet.path}\`\n`;
-        prompt += `URL : ${snippet.url}\n`;
-        prompt += `\`\`\`\n${snippet.content}\n\`\`\`\n`;
-      }
-      prompt += '\n';
-    }
-
-    prompt += buildMissionPrompt(context.userRole);
-
-    const attachments = context.images.slice(0, 3).map((base64, i) => {
-      const filePath = saveBase64ToTempFile(base64, i);
-      tempFiles.push(filePath);
-      return { type: 'file' as const, path: filePath };
+export async function analyzeIssue(context: AnalysisContext, requestId?: string): Promise<ClaudeAnalysis> {
+  return copilotQueue.enqueue(async () => {
+    const client = await getClient();
+    const systemPrompt = await buildSystemPrompt();
+    const label = requestId ? `${requestId}:analyze` : 'analyze';
+    console.log(`[copilot:${label}] 🚀 creating session...`);
+    const session = await client.createSession({
+      model: MODEL,
+      systemMessage: {
+        mode: 'replace',
+        content: systemPrompt,
+      },
+      onPermissionRequest: async () => ({ kind: 'approved' as const }),
     });
+    attachSessionLogger(session, label);
 
-    console.log(`[copilot:analyze] 📤 sending prompt (${prompt.length} chars, ${context.images.length} images)...`);
-    const response = await session.sendAndWait({
-      prompt,
-      ...(attachments.length > 0 ? { attachments } : {}),
-    }, SESSION_TIMEOUT_MS);
-
-    const text = response?.data.content ?? '';
-    console.log(`[copilot:analyze] 📥 response received (${text.length} chars)`);
+    const tempFiles: string[] = [];
 
     try {
-      const jsonMatch = text.match(/\{[\s\S]*\}/);
-      if (!jsonMatch) throw new Error('No JSON found in response');
-      return JSON.parse(jsonMatch[0]) as ClaudeAnalysis;
-    } catch {
-      return {
-        summary: 'Analyse disponible ci-dessous',
-        rootCause: text,
-        solution: '',
-        affectedFiles: [],
-        warnings: [],
-      };
+      let prompt = `## Problème remonté\n${context.problemDescription}\n\n`;
+
+      if (context.jiraIssue) {
+        const j = context.jiraIssue;
+        prompt += `## Issue Jira : ${j.key} — ${j.summary}\n`;
+        prompt += `**Statut :** ${j.status}\n`;
+        if (j.labels.length) prompt += `**Labels :** ${j.labels.join(', ')}\n`;
+        if (j.description) prompt += `**Description :**\n${j.description}\n`;
+        if (j.comments.length) {
+          prompt += `**Commentaires récents :**\n${j.comments.map((c, i) => `${i + 1}. ${c}`).join('\n')}\n`;
+        }
+        prompt += '\n';
+      }
+
+      if (context.sentryIssue) {
+        const s = context.sentryIssue;
+        prompt += `## Erreur Sentry : ${s.title}\n`;
+        prompt += `**Niveau :** ${s.level} · **Statut :** ${s.status} · **Occurrences :** ${s.count}\n`;
+        prompt += `**Première vue :** ${s.firstSeen} · **Dernière vue :** ${s.lastSeen}\n`;
+        prompt += `**Culprit :** \`${s.culprit}\`\n`;
+        if (s.errorType) prompt += `**Type :** ${s.errorType}: ${s.errorValue}\n`;
+        if (Object.keys(s.tags).length > 0) {
+          prompt += `**Tags :** ${Object.entries(s.tags).map(([k, v]) => `${k}=${v}`).join(', ')}\n`;
+        }
+        if (s.stackTrace) {
+          prompt += `**Stack trace (frames in-app) :**\n\`\`\`\n${s.stackTrace}\n\`\`\`\n`;
+        }
+        if (s.stackFrames.length > 0) {
+          prompt += `**Code source des frames :**\n`;
+          for (const frame of s.stackFrames.slice(0, 5)) {
+            prompt += `\n\`${frame.filename}:${frame.lineNo}\` — \`${frame.function}\`\n`;
+            if (frame.context) prompt += `\`\`\`\n${frame.context}\n\`\`\`\n`;
+          }
+        }
+        if (s.breadcrumbs.length > 0) {
+          prompt += `**Breadcrumbs (derniers) :**\n${s.breadcrumbs.map((b) => `- ${b}`).join('\n')}\n`;
+        }
+        prompt += `**Lien :** ${s.url}\n\n`;
+      }
+
+      if (context.codeSnippets.length > 0) {
+        prompt += `## Code pertinent trouvé dans les repos\n`;
+        for (const snippet of context.codeSnippets.slice(0, 8)) {
+          prompt += `\n### ${snippet.repo} — \`${snippet.path}\`\n`;
+          prompt += `URL : ${snippet.url}\n`;
+          prompt += `\`\`\`\n${snippet.content}\n\`\`\`\n`;
+        }
+        prompt += '\n';
+      }
+
+      prompt += buildMissionPrompt(context.userRole);
+
+      const attachments = context.images.slice(0, 3).map((base64, i) => {
+        const filePath = saveBase64ToTempFile(base64, i);
+        tempFiles.push(filePath);
+        return { type: 'file' as const, path: filePath };
+      });
+
+      console.log(`[copilot:${label}] 📤 sending prompt (${prompt.length} chars, ${context.images.length} images)...`);
+      const response = await session.sendAndWait({
+        prompt,
+        ...(attachments.length > 0 ? { attachments } : {}),
+      }, SESSION_TIMEOUT_MS);
+
+      const text = response?.data.content ?? '';
+      console.log(`[copilot:${label}] 📥 response received (${text.length} chars)`);
+
+      try {
+        const jsonMatch = text.match(/\{[\s\S]*\}/);
+        if (!jsonMatch) throw new Error('No JSON found in response');
+        return JSON.parse(jsonMatch[0]) as ClaudeAnalysis;
+      } catch {
+        return {
+          summary: 'Analyse disponible ci-dessous',
+          rootCause: text,
+          solution: '',
+          affectedFiles: [],
+          warnings: [],
+        };
+      }
+    } finally {
+      await session.disconnect();
+      for (const f of tempFiles) {
+        try { fs.unlinkSync(f); } catch { /* ignore */ }
+      }
     }
-  } finally {
-    await session.disconnect();
-    for (const f of tempFiles) {
-      try { fs.unlinkSync(f); } catch { /* ignore */ }
-    }
-  }
+  });
 }

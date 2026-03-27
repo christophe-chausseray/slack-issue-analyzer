@@ -1,4 +1,5 @@
 import type { App } from '@slack/bolt';
+import { randomUUID } from 'node:crypto';
 import { analyzeIssue, identifyRelevantKeywords } from '../../services/copilot.js';
 import { searchRelevantCode } from '../../services/github.js';
 import { extractJiraIssueKey, fetchJiraIssue } from '../../services/jira.js';
@@ -34,8 +35,10 @@ async function downloadImageAsBase64(url: string, botToken: string): Promise<str
 
 export function registerMentionHandler(app: App): void {
   app.event('app_mention', async ({ event, say, client }) => {
+    const requestId = randomUUID().slice(0, 8);
     const threadTs = 'thread_ts' in event && event.thread_ts ? event.thread_ts : event.ts;
     const channelId = event.channel;
+    console.log(`[mention:${requestId}] 📨 received from user=${event.user} channel=${channelId}`);
 
     // Acknowledge immediately with a loading message
     await say({
@@ -94,7 +97,7 @@ export function registerMentionHandler(app: App): void {
       }
 
       // Step 1: Ask Claude which keywords to search in GitHub
-      const keywords = await identifyRelevantKeywords(fullDescription);
+      const keywords = await identifyRelevantKeywords(fullDescription, requestId);
 
       // Step 2: Search GitHub repos for relevant code
       const codeSnippets = keywords.length > 0 ? await searchRelevantCode(keywords) : [];
@@ -107,7 +110,7 @@ export function registerMentionHandler(app: App): void {
         codeSnippets,
         images,
         userRole,
-      });
+      }, requestId);
 
       // Step 4: Reply with formatted Block Kit message
       const blocks = buildAnalysisBlocks(analysis, jiraIssue, sentryIssue, parsed.text);
@@ -118,7 +121,7 @@ export function registerMentionHandler(app: App): void {
         blocks,
       });
     } catch (err) {
-      console.error('[mention handler] Error:', err);
+      console.error(`[mention:${requestId}] ❌ Error:`, err);
       const errorMessage = err instanceof Error ? err.message : String(err);
       await client.chat.postMessage({
         channel: channelId,
