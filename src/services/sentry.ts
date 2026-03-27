@@ -117,6 +117,8 @@ interface SentryApiEvent {
 }
 
 export async function fetchSentryIssue(org: string, issueId: string): Promise<SentryIssue | null> {
+  console.log(`[Sentry] Fetching issue ${issueId} (org: ${org})...`);
+
   // Fetch issue metadata
   const issue = await sentryFetch<SentryApiIssue>(`issues/${issueId}/`);
   if (!issue) return null;
@@ -181,7 +183,7 @@ export async function fetchSentryIssue(org: string, issueId: string): Promise<Se
       return acc;
     }, {});
 
-  return {
+  const result: SentryIssue = {
     id: issue.id,
     title: issue.title,
     culprit: issue.culprit,
@@ -199,4 +201,11 @@ export async function fetchSentryIssue(org: string, issueId: string): Promise<Se
     tags,
     url: `${SENTRY_BASE_URL}/organizations/${org}/issues/${issueId}/`,
   };
+
+  console.log(
+    `[Sentry] ${issueId} fetched — "${result.title}" · level=${result.level} · occurrences=${result.count}` +
+    `, stackFrames=${result.stackFrames.length}, breadcrumbs=${result.breadcrumbs.length}`
+  );
+
+  return result;
 }

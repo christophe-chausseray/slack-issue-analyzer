@@ -61,6 +61,7 @@ export function registerMentionHandler(app: App): void {
 
       // Pull latest code before analysis
       await pullAllRepos();
+      console.log(`[mention:${requestId}] 🔄 repos up to date`);
 
       // Download images if any files were shared
       const images: string[] = [];
@@ -79,14 +80,17 @@ export function registerMentionHandler(app: App): void {
           });
         }
       }
+      if (images.length > 0) console.log(`[mention:${requestId}] 🖼️  ${images.length} Slack image(s) downloaded`);
 
       // Fetch Jira issue if URL found
       const jiraIssue = parsed.jiraUrl ? await fetchJiraIssue(parsed.jiraUrl) : null;
+      if (!parsed.jiraUrl) console.log(`[mention:${requestId}] ⏭️  no Jira URL`);
 
       // Fetch Sentry issue if URL found
       const sentryIssue = parsed.sentryRef
         ? await fetchSentryIssue(parsed.sentryRef.org, parsed.sentryRef.issueId)
         : null;
+      if (!parsed.sentryRef) console.log(`[mention:${requestId}] ⏭️  no Sentry URL`);
 
       // Resolve user role from Slack profile
       const userRole = await resolveUserRole(client, event.user ?? '');
@@ -110,13 +114,16 @@ export function registerMentionHandler(app: App): void {
           if (allImages.length >= 3) break;
           allImages.push(img);
         }
+        if (jiraIssue.images.length > 0) console.log(`[mention:${requestId}] 🖼️  ${jiraIssue.images.length} Jira image(s) added (total: ${allImages.length})`);
       }
 
       // Step 1: Ask Claude which keywords to search in GitHub
       const keywords = await identifyRelevantKeywords(fullDescription, requestId);
+      console.log(`[mention:${requestId}] 🔑 keywords: [${keywords.join(', ')}]`);
 
       // Step 2: Search GitHub repos for relevant code
       const codeSnippets = keywords.length > 0 ? await searchRelevantCode(keywords) : [];
+      console.log(`[mention:${requestId}] 📄 ${codeSnippets.length} code snippet(s) found`);
 
       // Step 3: Full Claude analysis
       const analysis = await analyzeIssue({

@@ -74,6 +74,31 @@ function attachSessionLogger(session: CopilotSession, label: string): void {
   });
 }
 
+// Set DEBUG_PROMPTS_DIR to a directory path to save full prompts as .txt files (disabled by default)
+const DEBUG_PROMPTS_DIR = process.env.DEBUG_PROMPTS_DIR?.trim() || null;
+
+function savePromptToFile(label: string, systemPrompt: string, userPrompt: string): void {
+  if (!DEBUG_PROMPTS_DIR) return;
+  try {
+    fs.mkdirSync(DEBUG_PROMPTS_DIR, { recursive: true });
+    const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const safeName = label.replace(/[^a-z0-9_-]/gi, '_');
+    const filePath = path.join(DEBUG_PROMPTS_DIR, `${timestamp}_${safeName}.txt`);
+    const content = [
+      '=== SYSTEM PROMPT ===',
+      systemPrompt,
+      '',
+      '=== USER PROMPT ===',
+      userPrompt,
+    ].join('\n');
+    fs.writeFileSync(filePath, content, 'utf-8');
+    console.log(`[copilot:${label}] 📁 prompt saved to ${filePath}`);
+  } catch (err) {
+    console.warn(`[copilot:${label}] ⚠️  failed to save prompt to file:`, err);
+  }
+}
+
+
 let cachedContextsPromise: Promise<RepoContext[]> | null = null;
 
 async function getRepoContexts(): Promise<RepoContext[]> {
@@ -126,13 +151,15 @@ export async function identifyRelevantKeywords(problemDescription: string, reque
     attachSessionLogger(session, label);
 
     try {
-      console.log(`[copilot:${label}] 📤 sending prompt...`);
-      const response = await session.sendAndWait({
-        prompt: `Voici la description d'un problème :
+      const userPrompt = `Voici la description d'un problème :
 "${problemDescription}"
 
 Identifie 3 à 5 mots-clés techniques (noms de fonctions, composants, hooks, fichiers, concepts) à rechercher dans le code source pour trouver les zones pertinentes.
-Réponds UNIQUEMENT avec une liste JSON de strings, rien d'autre. Exemple : ["CartScreen", "useAddToCart", "fetchAPI"]`,
+Réponds UNIQUEMENT avec une liste JSON de strings, rien d'autre. Exemple : ["CartScreen", "useAddToCart", "fetchAPI"]`;
+      console.log(`[copilot:${label}] 📤 sending prompt (${userPrompt.length} chars) — "${problemDescription.slice(0, 200)}${problemDescription.length > 200 ? '...' : ''}"`);
+      savePromptToFile(label, systemPrompt, userPrompt);
+      const response = await session.sendAndWait({
+        prompt: userPrompt,
       }, SESSION_TIMEOUT_MS);
 
       const text = response?.data.content ?? '';
@@ -276,7 +303,15 @@ export async function analyzeIssue(context: AnalysisContext, requestId?: string)
         return { type: 'file' as const, path: filePath };
       });
 
-      console.log(`[copilot:${label}] 📤 sending prompt (${prompt.length} chars, ${context.images.length} images)...`);
+      const promptSummary = [
+        `jira: ${context.jiraIssue ? context.jiraIssue.key : 'no'}`,
+        `sentry: ${context.sentryIssue ? 'yes' : 'no'}`,
+        `snippets: ${context.codeSnippets.length}`,
+        `images: ${context.images.length}`,
+        `role: ${context.userRole}`,
+      ].join(', ');
+      console.log(`[copilot:${label}] 📤 sending prompt (${prompt.length} chars) — ${promptSummary}`);
+      savePromptToFile(label, systemPrompt, prompt);
       const response = await session.sendAndWait({
         prompt,
         ...(attachments.length > 0 ? { attachments } : {}),

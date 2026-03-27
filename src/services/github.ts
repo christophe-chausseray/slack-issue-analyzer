@@ -16,6 +16,8 @@ export async function searchRelevantCode(keywords: string[]): Promise<GitHubCode
   const repos = getRepos();
   const snippets: GitHubCodeSnippet[] = [];
 
+  console.log(`[github] Searching code for keywords: [${keywords.slice(0, 3).join(', ')}]`);
+
   for (const keyword of keywords.slice(0, 3)) {
     for (const { owner, repo } of repos) {
       const repoDir = getRepoDir(owner, repo);
@@ -33,9 +35,15 @@ export async function searchRelevantCode(keywords: string[]): Promise<GitHubCode
           { encoding: 'utf-8', stdio: ['pipe', 'pipe', 'pipe'] }
         ).trim();
 
-        if (!output) continue;
+        if (!output) {
+          console.log(`[github] "${keyword}" in ${owner}/${repo}: no matches`);
+          continue;
+        }
 
-        for (const filePath of output.split('\n').filter(Boolean)) {
+        const files = output.split('\n').filter(Boolean);
+        console.log(`[github] "${keyword}" in ${owner}/${repo}: ${files.length} file(s) matched`);
+
+        for (const filePath of files) {
           try {
             const rawContent = fs.readFileSync(filePath, 'utf-8');
             const relPath = path.relative(repoDir, filePath);
@@ -52,7 +60,9 @@ export async function searchRelevantCode(keywords: string[]): Promise<GitHubCode
     }
   }
 
-  return deduplicateSnippets(snippets);
+  const unique = deduplicateSnippets(snippets);
+  console.log(`[github] Code search complete — ${unique.length} unique snippet(s) found`);
+  return unique;
 }
 
 function deduplicateSnippets(snippets: GitHubCodeSnippet[]): GitHubCodeSnippet[] {
@@ -85,6 +95,7 @@ export async function fetchRepoContext(config: RepoConfig): Promise<RepoContext>
 
   // All markdown docs — read from local clone
   const markdownDocs = collectMarkdownDocs(repoDir);
+  const mdFileCount = (markdownDocs.match(/^### /gm) ?? []).length;
 
   // Top-level directories — read from local clone
   let topLevelDirs: string[] = [];
@@ -95,6 +106,8 @@ export async function fetchRepoContext(config: RepoConfig): Promise<RepoContext>
         .map((e) => e.name);
     }
   } catch { /* ignore */ }
+
+  console.log(`[github] Context loaded for ${owner}/${repo} — ${mdFileCount} .md file(s), ${markdownDocs.length} chars, dirs: [${topLevelDirs.join(', ')}]`);
 
   return {
     fullName: `${owner}/${repo}`,
